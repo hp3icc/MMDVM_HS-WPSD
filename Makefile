@@ -1,5 +1,6 @@
 #  Copyright (C) 2016,2017,2018,2019 by Andy Uribe CA6JAU
 #  Copyright (C) 2016 by Jim McLaughlin KI6ZUM
+#  Copyright (C) 2022-2026 Chip Cuccio W0CHP
 
 #  This program is free software; you can redistribute it and/or modify
 #  it under the terms of the GNU General Public License as published by
@@ -106,7 +107,7 @@ ifeq ($(OS),Windows_NT)
 	DFU_UTIL=./$(F1_LIB_PATH)/utils/win/dfu-util.exe
 	STM32FLASH=./$(F1_LIB_PATH)/utils/win/stm32flash.exe
 else
-	CLEANCMD=rm -f $(OBJ_F1BL) $(OBJ_F4) $(OBJ_F7) $(BINDIR)/*.hex $(BINDIR)/mmdvm_f1.bin $(BINDIR)/mmdvm_f1bl.bin $(BINDIR)/mmdvm_f1nobl.bin $(BINDIR)/*.elf 
+	CLEANCMD=rm -f $(OBJ_F1BL) $(OBJ_F4) $(OBJ_F7) $(BINDIR)/mmdvm_f1.hex $(BINDIR)/mmdvm_f1bl.hex $(BINDIR)/mmdvm_f1nobl.hex $(BINDIR)/mmdvm_f4.hex $(BINDIR)/mmdvm_f7.hex $(BINDIR)/mmdvm_f1.bin $(BINDIR)/mmdvm_f1bl.bin $(BINDIR)/mmdvm_f1nobl.bin $(BINDIR)/*.elf
 	MDDIRS=mkdir $@
 
 	ifeq ($(shell uname -s),Linux)
@@ -125,6 +126,11 @@ else
 				ST_FLASH_OPTS= 
 		  endif
 			STM32FLASH=./$(F1_LIB_PATH)/utils/linux64/stm32flash
+		else ifeq ($(shell uname -m),aarch64)
+            DFU_RST=./$(F1_LIB_PATH)/utils/rpi32/upload-reset
+            DFU_UTIL=./$(F1_LIB_PATH)/utils/rpi32/dfu-util
+            ST_FLASH=./$(F1_LIB_PATH)/utils/rpi32/st-flash
+            STM32FLASH=./$(F1_LIB_PATH)/utils/rpi32/stm32flash
 		else ifeq ($(shell uname -m),armv7l)
 			DFU_RST=./$(F1_LIB_PATH)/utils/rpi32/upload-reset
 			DFU_UTIL=./$(F1_LIB_PATH)/utils/rpi32/dfu-util

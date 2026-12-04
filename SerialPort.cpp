@@ -32,6 +32,11 @@ const uint8_t MMDVM_SET_CONFIG   = 0x02U;
 const uint8_t MMDVM_SET_MODE     = 0x03U;
 const uint8_t MMDVM_SET_FREQ     = 0x04U;
 
+// WPSD: how the lights work (see CIO::setLights).
+const uint8_t MMDVM_SET_LIGHTS   = 0x0FU;
+// WPSD: an RX and TX offset for each mode (see setOffsets).
+const uint8_t MMDVM_SET_OFFSETS  = 0x0EU;
+
 const uint8_t MMDVM_CAL_DATA     = 0x08U;
 const uint8_t MMDVM_RSSI_DATA    = 0x09U;
 
@@ -218,7 +223,7 @@ void CSerialPort::getStatus()
 
 void CSerialPort::getVersion()
 {
-  uint8_t reply[132U];
+  uint8_t reply[200U];
 
   reply[0U] = MMDVM_FRAME_START;
   reply[1U] = 0U;
@@ -387,6 +392,13 @@ uint8_t CSerialPort::setConfig(const uint8_t* data, uint8_t length)
       io.ifConf(STATE_M17, true);
     else if(m_pocsagEnable)
       io.ifConf(STATE_POCSAG, true);
+
+    // The set-up resets the radio chip and calibrates its IF filter, which
+    // cuts off whatever is being received. Every receiver starts again and
+    // finds the next sync; one left mid-transmission would read the rest
+    // out of step (D-Star for up to 100 frames, two seconds of bad data).
+    // MMDVMCal sends a config at every frequency step.
+    resetReceivers();
   }
 
   io.start();
@@ -488,6 +500,49 @@ uint8_t CSerialPort::setFreq(const uint8_t* data, uint8_t length)
   }
 
   return io.setFreq(freq_rx, freq_tx, rf_power, pocsag_freq_tx);
+}
+
+void CSerialPort::resetReceivers()
+{
+  dstarRX.reset();
+#if defined(DUPLEX)
+  dmrIdleRX.reset();
+  dmrRX.reset();
+#endif
+  dmrDMORX.reset();
+  ysfRX.reset();
+  p25RX.reset();
+  nxdnRX.reset();
+  m17RX.reset();
+}
+
+// MMDVM_SET_OFFSETS: an RX and a TX offset in Hz for each mode, added to
+// SET_FREQ's frequencies while that mode is on, so a mode whose radios sit
+// a little off the others can be corrected on its own. Six pairs of signed
+// 16-bit little-endian numbers, RX then TX: D-Star, DMR, System Fusion,
+// P25, NXDN, M17. Each at most OFFSET_MAX from the frequency. Like
+// SET_FREQ, it takes effect when the radio is next set up (SET_CONFIG, a
+// mode change, the scan); all zeros is the same as never sent.
+uint8_t CSerialPort::setOffsets(const uint8_t* data, uint8_t length)
+{
+  const MMDVM_STATE modes[] = {STATE_DSTAR, STATE_DMR, STATE_YSF, STATE_P25, STATE_NXDN, STATE_M17};
+  const uint8_t n = sizeof(modes) / sizeof(modes[0]);
+
+  if (length < n * 4U)
+    return 4U;
+
+  int16_t rx[n], tx[n];
+  for (uint8_t i = 0U; i < n; i++) {
+    rx[i] = int16_t(uint16_t(data[i * 4U + 0U]) | (uint16_t(data[i * 4U + 1U]) << 8));
+    tx[i] = int16_t(uint16_t(data[i * 4U + 2U]) | (uint16_t(data[i * 4U + 3U]) << 8));
+    if (rx[i] > OFFSET_MAX || rx[i] < -OFFSET_MAX || tx[i] > OFFSET_MAX || tx[i] < -OFFSET_MAX)
+      return 4U;
+  }
+
+  for (uint8_t i = 0U; i < n; i++)
+    io.setOffsets(modes[i], rx[i], tx[i]);
+
+  return 0U;
 }
 
 void CSerialPort::setMode(MMDVM_STATE modemState)
@@ -661,6 +716,22 @@ void CSerialPort::process()
 
           case MMDVM_SET_FREQ:
             err = setFreq(m_buffer + 3U, m_len - 3U);
+            if (err == 0U)
+              sendACK();
+            else
+              sendNAK(err);
+            break;
+
+          case MMDVM_SET_LIGHTS:
+            err = io.setLights(m_buffer + 3U, m_len - 3U);
+            if (err == 0U)
+              sendACK();
+            else
+              sendNAK(err);
+            break;
+
+          case MMDVM_SET_OFFSETS:
+            err = setOffsets(m_buffer + 3U, m_len - 3U);
             if (err == 0U)
               sendACK();
             else
@@ -903,6 +974,20 @@ void CSerialPort::process()
                 setMode(STATE_M17);
             } else {
               DEBUG2("Received invalid M17 stream data", err);
+              sendNAK(err);
+            }
+            break;
+
+          case MMDVM_M17_PACKET:
+            if (m_m17Enable) {
+              if (m_modemState == STATE_IDLE || m_modemState == STATE_M17)
+                err = m17TX.writeData(m_buffer + 3U, m_len - 3U);
+            }
+            if (err == 0U) {
+              if (m_modemState == STATE_IDLE)
+                setMode(STATE_M17);
+            } else {
+              DEBUG2("Received invalid M17 packet data", err);
               sendNAK(err);
             }
             break;
@@ -1299,6 +1384,29 @@ void CSerialPort::writeM17Stream(const uint8_t* data, uint8_t length)
   reply[0U] = MMDVM_FRAME_START;
   reply[1U] = 0U;
   reply[2U] = MMDVM_M17_STREAM;
+
+  uint8_t count = 3U;
+  for (uint8_t i = 0U; i < length; i++, count++)
+    reply[count] = data[i];
+
+  reply[1U] = count;
+
+  writeInt(1U, reply, count);
+}
+
+void CSerialPort::writeM17Packet(const uint8_t* data, uint8_t length)
+{
+  if (m_modemState != STATE_M17 && m_modemState != STATE_IDLE)
+    return;
+
+  if (!m_m17Enable)
+    return;
+
+  uint8_t reply[130U];
+
+  reply[0U] = MMDVM_FRAME_START;
+  reply[1U] = 0U;
+  reply[2U] = MMDVM_M17_PACKET;
 
   uint8_t count = 3U;
   for (uint8_t i = 0U; i < length; i++, count++)

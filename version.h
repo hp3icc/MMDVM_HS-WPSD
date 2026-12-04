@@ -25,8 +25,8 @@
 
 #define VER_MAJOR       "1"
 #define VER_MINOR       "6"
-#define VER_REV         "1"
-#define VERSION_DATE    "20231115_WPSD"
+#define VER_REV         "3"
+#define VERSION_DATE    "20261129_WPSD"
 
 #if defined(ZUMSPOT_ADF7021)
 #define BOARD_INFO      "ZUMspot"
@@ -73,15 +73,18 @@
 
 #define FW_VERSION      "v" VER_MAJOR "." VER_MINOR "." VER_REV " " VERSION_DATE
 
-#define DESCRIPTION     BOARD_INFO "-" FW_VERSION " " TCXO_FREQ "MHz " RF_DUAL RF_CHIP " FW by CA6JAU, G4KLX, W0CHP."
+// What this build can do beyond upstream MMDVM_HS, for the host to read:
+// "Lights" = it takes MMDVM_SET_LIGHTS (how the lights work, at any time).
+// "ModeOffsets" = it takes MMDVM_SET_OFFSETS (an RX and TX offset per mode).
+#define FEATURES        " Lights ModeOffsets"
+
+#define DESCRIPTION     BOARD_INFO "-" FW_VERSION " " TCXO_FREQ "MHz " RF_DUAL RF_CHIP " FW by CA6JAU, G4KLX, W0CHP, N1ADJ." FEATURES
 
 #if defined(MADEBYMAKEFILE)
 #include "GitVersion.h"
 #endif
 
 #if defined(GITVERSION)
-#define GIT_HASH_SIZE 10
-#define TRUNCATED_GITVERSION (GITVERSION[0:GIT_HASH_SIZE])
 #define concat(a, b) a " GitID #" b ""
 const char HARDWARE[] = concat(DESCRIPTION, GITVERSION);
 #else
