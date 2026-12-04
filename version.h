@@ -78,7 +78,7 @@
 // "ModeOffsets" = it takes MMDVM_SET_OFFSETS (an RX and TX offset per mode).
 #define FEATURES        " Lights ModeOffsets"
 
-#define DESCRIPTION     BOARD_INFO "-" FW_VERSION " " TCXO_FREQ "MHz " RF_DUAL RF_CHIP " FW by CA6JAU, G4KLX, W0CHP, N1ADJ." FEATURES
+#define DESCRIPTION     BOARD_INFO "-" FW_VERSION " " TCXO_FREQ "MHz " RF_DUAL RF_CHIP " FW by CA6JAU, G4KLX, W0CHP, N1ADJ, C31AG, HP3ICC." FEATURES
 
 #if defined(MADEBYMAKEFILE)
 #include "GitVersion.h"
