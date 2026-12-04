@@ -25,6 +25,9 @@
 
 const uint8_t MAX_SYNC_BIT_START_ERRS = 0U;
 const uint8_t MAX_SYNC_BIT_RUN_ERRS   = 2U;
+// The sync that confirms a first one, a frame later: tighter than a running
+// one, so random bits seldom confirm a false start.
+const uint8_t MAX_SYNC_BIT_CONFIRM_ERRS = 1U;
 
 const unsigned int MAX_SYNC_FRAMES = 3U + 1U;
 
@@ -38,7 +41,11 @@ m_bitBuffer(0x00U),
 m_outBuffer(),
 m_buffer(NULL),
 m_bufferPtr(0U),
-m_lostCount(0U)
+m_lostCount(0U),
+m_confirmed(false),
+m_held(false),
+m_heldState(M17RXS_NONE),
+m_heldBuffer()
 {
   m_buffer = m_outBuffer + 1U;
 }
@@ -49,6 +56,8 @@ void CM17RX::reset()
   m_bitBuffer = 0x00U;
   m_bufferPtr = 0U;
   m_lostCount = 0U;
+  m_confirmed = false;
+  m_held      = false;
 }
 
 void CM17RX::databit(bool bit)
@@ -80,8 +89,8 @@ void CM17RX::processNone(bool bit)
     m_lostCount = MAX_SYNC_FRAMES;
     m_bufferPtr = M17_SYNC_LENGTH_BITS;
     m_state     = M17RXS_PACKET;
-
-    io.setDecode(true);
+    m_confirmed = false;
+    m_held      = false;
 
     return;
   }
@@ -95,8 +104,8 @@ void CM17RX::processNone(bool bit)
     m_lostCount = MAX_SYNC_FRAMES;
     m_bufferPtr = M17_SYNC_LENGTH_BITS;
     m_state     = M17RXS_LINK_SETUP;
-
-    io.setDecode(true);
+    m_confirmed = false;
+    m_held      = false;
 
     return;
   }
@@ -110,8 +119,8 @@ void CM17RX::processNone(bool bit)
     m_lostCount = MAX_SYNC_FRAMES;
     m_bufferPtr = M17_SYNC_LENGTH_BITS;
     m_state     = M17RXS_STREAM;
-
-    io.setDecode(true);
+    m_confirmed = false;
+    m_held      = false;
 
     return;
   }
@@ -131,50 +140,58 @@ void CM17RX::processData(bool bit)
 
   // Only search for the syncs in the right place +-1 bit
   if (m_bufferPtr >= (M17_SYNC_LENGTH_BITS - 1U) && m_bufferPtr <= (M17_SYNC_LENGTH_BITS + 1U)) {
+    uint8_t maxErrs = m_confirmed ? MAX_SYNC_BIT_RUN_ERRS : MAX_SYNC_BIT_CONFIRM_ERRS;
+
     // Fuzzy matching of the packet sync bit sequence
-    if (countBits16(m_bitBuffer ^ M17_PACKET_SYNC_BITS) <= MAX_SYNC_BIT_RUN_ERRS) {
+    if (countBits16(m_bitBuffer ^ M17_PACKET_SYNC_BITS) <= maxErrs) {
       DEBUG2("M17RX: found packet sync, pos", m_bufferPtr - M17_SYNC_LENGTH_BITS);
       m_lostCount = MAX_SYNC_FRAMES;
       m_bufferPtr = M17_SYNC_LENGTH_BITS;
       m_state     = M17RXS_PACKET;
+      confirm();
       return;
     }
 
     // Fuzzy matching of the link setup sync bit sequence
-    if (countBits16(m_bitBuffer ^ M17_LINK_SETUP_SYNC_BITS) <= MAX_SYNC_BIT_RUN_ERRS) {
+    if (countBits16(m_bitBuffer ^ M17_LINK_SETUP_SYNC_BITS) <= maxErrs) {
       DEBUG2("M17RX: found link setup sync, pos", m_bufferPtr - M17_SYNC_LENGTH_BITS);
       m_lostCount = MAX_SYNC_FRAMES;
       m_bufferPtr = M17_SYNC_LENGTH_BITS;
       m_state     = M17RXS_LINK_SETUP;
+      confirm();
       return;
     }
 
     // Fuzzy matching of the stream sync bit sequence
-    if (countBits16(m_bitBuffer ^ M17_STREAM_SYNC_BITS) <= MAX_SYNC_BIT_RUN_ERRS) {
+    if (countBits16(m_bitBuffer ^ M17_STREAM_SYNC_BITS) <= maxErrs) {
       DEBUG2("M17RX: found stream sync, pos", m_bufferPtr - M17_SYNC_LENGTH_BITS);
       m_lostCount = MAX_SYNC_FRAMES;
       m_bufferPtr = M17_SYNC_LENGTH_BITS;
       m_state     = M17RXS_STREAM;
-      return;
-    }
-
-    // Fuzzy matching of the packet sync bit sequence
-    if (countBits16(m_bitBuffer ^ M17_PACKET_SYNC_BITS) <= MAX_SYNC_BIT_RUN_ERRS) {
-      DEBUG2("M17RX: found packet sync, pos", m_bufferPtr - M17_SYNC_LENGTH_BITS);
-      m_lostCount = MAX_SYNC_FRAMES;
-      m_bufferPtr = M17_SYNC_LENGTH_BITS;
-      m_state     = M17RXS_PACKET;
+      confirm();
       return;
     }
 
     // Fuzzy matching of the EOT sync bit sequence
-    if (countBits16(m_bitBuffer ^ M17_EOT_SYNC_BITS) <= MAX_SYNC_BIT_RUN_ERRS) {
+    if (countBits16(m_bitBuffer ^ M17_EOT_SYNC_BITS) <= maxErrs) {
       DEBUG2("M17RX: found eot sync, pos", m_bufferPtr - M17_SYNC_LENGTH_BITS);
-      io.setDecode(false);
-      serial.writeM17EOT();
+      if (m_confirmed) {
+        io.setDecode(false);
+        serial.writeM17EOT();
+      }
       reset();
       return;
     }
+  }
+
+  // A lone sync whose next frame doesn't start with one wasn't M17: the 16 bit
+  // syncs occur inside other modes' bursts (DMR's MS voice and data syncs hold
+  // 55F7 and FF5D exactly, and several DMR syncs are a bit away from 75FF).
+  // Drop it quietly, so the mode scan isn't held.
+  if (!m_confirmed && m_held && m_bufferPtr > (M17_SYNC_LENGTH_BITS + 1U)) {
+    DEBUG1("M17RX: no second sync, not M17");
+    reset();
+    return;
   }
 
   // Send a frame to the host if the required number of bits have been received
@@ -187,27 +204,55 @@ void CM17RX::processData(bool bit)
       serial.writeM17Lost();
       reset();
     } else {
-      // Write data to host
       m_outBuffer[0U] = m_lostCount == (MAX_SYNC_FRAMES - 1U) ? 0x01U : 0x00U;
 
-      switch (m_state) {
-        case M17RXS_LINK_SETUP:
-          writeRSSILinkSetup(m_outBuffer);
-          break;
-        case M17RXS_STREAM:
-          writeRSSIStream(m_outBuffer);
-          break;
-        case M17RXS_PACKET:
-          writeRSSIPacket(m_outBuffer);
-          break;
-        default:
-          break;
+      if (m_confirmed) {
+        // Write data to host
+        writeFrame(m_state, m_outBuffer);
+      } else {
+        // The first frame waits for the next sync
+        ::memcpy(m_heldBuffer, m_outBuffer, M17_FRAME_LENGTH_BYTES + 3U);
+        m_heldState = m_state;
+        m_held      = true;
       }
 
       // Start the next frame
       ::memset(m_outBuffer, 0x00U, M17_FRAME_LENGTH_BYTES + 3U);
       m_bufferPtr = 0U;
     }
+  }
+}
+
+// The second sync, one frame after the first: this is M17. Start decoding and
+// send the frame that was held back.
+void CM17RX::confirm()
+{
+  if (m_confirmed)
+    return;
+
+  m_confirmed = true;
+  io.setDecode(true);
+
+  if (m_held) {
+    writeFrame(m_heldState, m_heldBuffer);
+    m_held = false;
+  }
+}
+
+void CM17RX::writeFrame(M17RX_STATE state, uint8_t* data)
+{
+  switch (state) {
+    case M17RXS_LINK_SETUP:
+      writeRSSILinkSetup(data);
+      break;
+    case M17RXS_STREAM:
+      writeRSSIStream(data);
+      break;
+    case M17RXS_PACKET:
+      writeRSSIPacket(data);
+      break;
+    default:
+      break;
   }
 }
 
