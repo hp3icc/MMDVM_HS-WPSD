@@ -25,8 +25,8 @@
 
 #define VER_MAJOR       "1"
 #define VER_MINOR       "6"
-#define VER_REV         "3"
-#define VERSION_DATE    "20261129_WPSD"
+#define VER_REV         "4"
+#define VERSION_DATE    "20261204_HP3ICC"
 
 #if defined(ZUMSPOT_ADF7021)
 #define BOARD_INFO      "ZUMspot"
