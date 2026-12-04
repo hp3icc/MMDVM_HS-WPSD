@@ -44,12 +44,18 @@ private:
   uint8_t*    m_buffer;
   uint16_t    m_bufferPtr;
   uint16_t    m_lostCount;
+  bool        m_confirmed;   // a second sync, one frame after the first, seen
+  bool        m_held;        // the first frame, kept until then
+  M17RX_STATE m_heldState;
+  uint8_t     m_heldBuffer[M17_FRAME_LENGTH_BYTES + 3U];
 
   void processNone(bool bit);
   void processData(bool bit);
   void writeRSSILinkSetup(uint8_t* data);
   void writeRSSIStream(uint8_t* data);
   void writeRSSIPacket(uint8_t* data);
+  void writeFrame(M17RX_STATE state, uint8_t* data);
+  void confirm();
 };
 
 #endif
