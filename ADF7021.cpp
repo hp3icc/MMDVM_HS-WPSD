@@ -565,6 +565,11 @@ void CIO::ifConf(MMDVM_STATE modemState, bool reset)
   ADF7021_REG2 |= (uint32_t) 0b0010;               // register 2
   ADF7021_REG2 |= (uint32_t) m_power       << 13;  // power level
   ADF7021_REG2 |= (uint32_t) 0b110001      << 7;   // PA
+#if defined(DMR_SFR)
+  // Short bursts need the power ramped up and down
+  if (modemState == STATE_DMR && dmrSFR.isOn())
+    ADF7021_REG2 |= (uint32_t) dmrSFR.getRamp() << 8;
+#endif
   AD7021_control_word = ADF7021_REG2;
   Send_AD7021_control();
 
@@ -867,6 +872,11 @@ void CIO::interrupt()
   else
     last_clk = clk;
 
+#if defined(DMR_SFR)
+  // The single frequency repeater times its bits and its turnarounds itself
+  if (!dmrSFR.clock(clk)) {
+#endif
+
   // we set the TX bit at TXD low, sampling of ADF7021 happens at rising clock
   if (m_tx && clk == 0U) {
     m_txBuffer.get(bit, m_control);
@@ -939,6 +949,10 @@ void CIO::interrupt()
       // since the current bit is a transitional "don't care" bit, never transmitted
       even = !ADF7021_EVEN_BIT;
   }
+
+#if defined(DMR_SFR)
+  }
+#endif
 
   m_watchdog++;
   m_modeTimerCnt++;

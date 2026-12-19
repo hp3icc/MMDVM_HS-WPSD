@@ -65,6 +65,7 @@ const uint8_t  MARK_NONE  = 0x00U;
 #include "SerialPort.h"
 #include "DMRDMORX.h"
 #include "DMRDMOTX.h"
+#include "DMRSFR.h"
 
 #if defined(DUPLEX)
 #include "DMRIdleRX.h"
@@ -130,6 +131,9 @@ extern CDMRTX dmrTX;
 
 extern CDMRDMORX dmrDMORX;
 extern CDMRDMOTX dmrDMOTX;
+#if defined(DMR_SFR)
+extern CDMRSFR dmrSFR;
+#endif
 
 extern CYSFRX ysfRX;
 extern CYSFTX ysfTX;

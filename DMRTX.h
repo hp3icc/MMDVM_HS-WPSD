@@ -52,6 +52,8 @@ public:
 
   void process();
 
+  void resetFifos();
+
   uint8_t getSpace1() const;
   uint8_t getSpace2() const;
 

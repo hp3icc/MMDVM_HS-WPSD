@@ -36,6 +36,9 @@ const uint8_t MMDVM_SET_FREQ     = 0x04U;
 const uint8_t MMDVM_SET_LIGHTS   = 0x0FU;
 // WPSD: an RX and TX offset for each mode (see setOffsets).
 const uint8_t MMDVM_SET_OFFSETS  = 0x0EU;
+#if defined(DMR_SFR)
+const uint8_t MMDVM_SFR          = 0xD6U; // single frequency repeater: settings and counters
+#endif
 
 const uint8_t MMDVM_CAL_DATA     = 0x08U;
 const uint8_t MMDVM_RSSI_DATA    = 0x09U;
@@ -368,12 +371,18 @@ uint8_t CSerialPort::setConfig(const uint8_t* data, uint8_t length)
 
 #if defined(DUPLEX)
   dmrTX.setColorCode(colorCode);
+#if defined(DMR_SFR)
+  dmrTX.resetFifos();               // their memory may have been the repeater's
+#endif
   dmrRX.setColorCode(colorCode);
   dmrRX.setDelay(dmrDelay);
   dmrIdleRX.setColorCode(colorCode);
 #endif
 
   dmrDMORX.setColorCode(colorCode);
+#if defined(DMR_SFR)
+  dmrSFR.setColorCode(colorCode);
+#endif
 
   io.setLoDevYSF(ysfLoDev);
 
@@ -510,6 +519,9 @@ void CSerialPort::resetReceivers()
   dmrRX.reset();
 #endif
   dmrDMORX.reset();
+#if defined(DMR_SFR)
+  dmrSFR.reset();
+#endif
   ysfRX.reset();
   p25RX.reset();
   nxdnRX.reset();
@@ -564,6 +576,9 @@ void CSerialPort::setMode(MMDVM_STATE modemState)
       dmrRX.reset();
 #endif
       dmrDMORX.reset();
+#if defined(DMR_SFR)
+  dmrSFR.reset();
+#endif
       ysfRX.reset();
       p25RX.reset();
       nxdnRX.reset();
@@ -577,6 +592,9 @@ void CSerialPort::setMode(MMDVM_STATE modemState)
       dmrRX.reset();
 #endif
       dmrDMORX.reset();
+#if defined(DMR_SFR)
+  dmrSFR.reset();
+#endif
       dstarRX.reset();
       p25RX.reset();
       nxdnRX.reset();
@@ -590,6 +608,9 @@ void CSerialPort::setMode(MMDVM_STATE modemState)
       dmrRX.reset();
 #endif
       dmrDMORX.reset();
+#if defined(DMR_SFR)
+  dmrSFR.reset();
+#endif
       dstarRX.reset();
       ysfRX.reset();
       nxdnRX.reset();
@@ -603,6 +624,9 @@ void CSerialPort::setMode(MMDVM_STATE modemState)
       dmrRX.reset();
 #endif
       dmrDMORX.reset();
+#if defined(DMR_SFR)
+  dmrSFR.reset();
+#endif
       dstarRX.reset();
       ysfRX.reset();
       p25RX.reset();
@@ -616,6 +640,9 @@ void CSerialPort::setMode(MMDVM_STATE modemState)
       dmrRX.reset();
 #endif
       dmrDMORX.reset();
+#if defined(DMR_SFR)
+  dmrSFR.reset();
+#endif
       dstarRX.reset();
       ysfRX.reset();
       p25RX.reset();
@@ -629,6 +656,9 @@ void CSerialPort::setMode(MMDVM_STATE modemState)
       dmrRX.reset();
 #endif
       dmrDMORX.reset();
+#if defined(DMR_SFR)
+  dmrSFR.reset();
+#endif
       dstarRX.reset();
       ysfRX.reset();
       p25RX.reset();
@@ -689,6 +719,10 @@ void CSerialPort::process()
       if (m_ptr == m_len) {
         uint8_t err = 2U;
 
+#if defined(DMR_SFR)
+        dmrSFR.host();
+#endif
+
         switch (m_buffer[2U]) {
           case MMDVM_GET_STATUS:
             getStatus();
@@ -729,6 +763,28 @@ void CSerialPort::process()
             else
               sendNAK(err);
             break;
+
+#if defined(DMR_SFR)
+          case MMDVM_SFR:
+            // The switch (and the settings); empty, it asks for them and the counters
+            if (m_len > 3U) {
+              err = dmrSFR.command(m_buffer + 3U, m_len - 3U);
+              if (err == 0U) {
+                if (m_modemState_prev == STATE_DMR)
+                  io.ifConf(STATE_DMR, true);
+                sendACK();
+              } else {
+                sendNAK(err);
+              }
+            } else {
+              uint8_t reply[40U];
+              reply[0U] = MMDVM_FRAME_START;
+              reply[2U] = MMDVM_SFR;
+              reply[1U] = 3U + dmrSFR.status(reply + 3U);
+              writeInt(1U, reply, reply[1U]);
+            }
+            break;
+#endif
 
           case MMDVM_SET_OFFSETS:
             err = setOffsets(m_buffer + 3U, m_len - 3U);

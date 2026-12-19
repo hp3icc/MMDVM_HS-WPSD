@@ -73,6 +73,10 @@
 // Send RSSI value:
 #define SEND_RSSI_DATA
 
+// DMR single frequency repeater: simplex, with one ADF7021 (off until the host
+// asks for it). Takes 4 KB of flash, and needs SEND_RSSI_DATA:
+#define DMR_SFR
+
 // Enable Nextion LCD serial port repeater on USART2 (ZUMspot Libre Kit and ZUMspot RPi):
 #define SERIAL_REPEATER
 #define SERIAL_REPEATER_BAUD 9600

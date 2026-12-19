@@ -36,6 +36,7 @@ const uint16_t SERIAL_RINGBUFFER_SIZE = 1000U;
 class CSerialRB {
 public:
   CSerialRB(uint16_t length = SERIAL_RINGBUFFER_SIZE);
+  CSerialRB(uint8_t* buffer, uint16_t length);    // in memory of somebody else
 
   uint16_t getSpace() const;
 

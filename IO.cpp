@@ -156,7 +156,13 @@ void CIO::process()
   }
 
   // Switch off the transmitter if needed
+#if defined(DMR_SFR)
+  // Asked first: its transmission ends in the interrupt, which would leave
+  // setRX waiting for one that is over
+  if (!dmrSFR.isSending() && m_txBuffer.getData() == 0U && m_tx) {
+#else
   if (m_txBuffer.getData() == 0U && m_tx) {
+#endif
     if(m_cwid_state) { // check for CW ID end of transmission
       m_cwid_state = false;
       // Restoring previous mode
@@ -175,7 +181,13 @@ void CIO::process()
   if(m_modemState_prev == STATE_DSTAR)
     scantime = SCAN_TIME;
   else if(m_modemState_prev == STATE_DMR)
+#if defined(DMR_SFR)
+    // Long enough for a sync of the call (every 360 ms); this counts both
+    // edges of the clock, 1920 are 100 ms
+    scantime = dmrSFR.isOn() ? SCAN_TIME * 4U : SCAN_TIME * 2U;
+#else
     scantime = SCAN_TIME * 2U;
+#endif
   else if(m_modemState_prev == STATE_YSF)
     scantime = SCAN_TIME;
   else if(m_modemState_prev == STATE_P25)
@@ -195,6 +207,20 @@ void CIO::process()
       io.ifConf(m_Modes[m_scanPos], true);
     }
   }
+
+#if defined(DMR_SFR)
+  // A DMR radio keying while another mode is on: straight to DMR
+  if (m_scanEnable && m_dmrEnable && dmrSFR.isOn() && !m_duplex && !m_tx && !m_dcd && m_scanPauseCnt == 0U &&
+      m_modemState == STATE_IDLE && m_modemState_prev != STATE_DMR && !m_cwid_state && !m_pocsag_state && dmrSFR.watch()) {
+    for (uint8_t i = 0U; i < m_TotalModes; i++) {
+      if (m_Modes[i] == STATE_DMR)
+        m_scanPos = i;
+    }
+    m_modeTimerCnt = 0U;
+    showScan(STATE_DMR);
+    io.ifConf(STATE_DMR, true);
+  }
+#endif
 
   if (m_rxBuffer.getData() >= 1U) {
     m_rxBuffer.get(bit, control);

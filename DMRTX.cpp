@@ -48,7 +48,13 @@ const uint8_t BIT_MASK_TABLE[] = {0x80U, 0x40U, 0x20U, 0x10U, 0x08U, 0x04U, 0x02
 const uint32_t STARTUP_COUNT = 20U;
 
 CDMRTX::CDMRTX() :
+#if defined(DMR_SFR)
+// Duplex only, and the single frequency repeater simplex only: there isn't RAM
+// for both, they share it
+m_fifo{{(uint8_t*)sfrMemory, SERIAL_RINGBUFFER_SIZE}, {(uint8_t*)sfrMemory + SERIAL_RINGBUFFER_SIZE, SERIAL_RINGBUFFER_SIZE}},
+#else
 m_fifo(),
+#endif
 m_state(DMRTXSTATE_IDLE),
 m_idle(),
 m_cachPtr(0U),
@@ -238,6 +244,12 @@ void CDMRTX::writeByte(uint8_t c, uint8_t control)
 
     io.write(&bit, 1, &control_tmp);
   }
+}
+
+void CDMRTX::resetFifos()
+{
+  m_fifo[0U].reset();
+  m_fifo[1U].reset();
 }
 
 uint8_t CDMRTX::getSpace1() const

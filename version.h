@@ -24,9 +24,9 @@
 #include "ADF7021.h"
 
 #define VER_MAJOR       "1"
-#define VER_MINOR       "6"
-#define VER_REV         "4"
-#define VERSION_DATE    "20261204_HP3ICC"
+#define VER_MINOR       "7"
+#define VER_REV         "0"
+#define VERSION_DATE    "20261219_HP3ICC"
 
 #if defined(ZUMSPOT_ADF7021)
 #define BOARD_INFO      "ZUMspot"
@@ -76,7 +76,13 @@
 // What this build can do beyond upstream MMDVM_HS, for the host to read:
 // "Lights" = it takes MMDVM_SET_LIGHTS (how the lights work, at any time).
 // "ModeOffsets" = it takes MMDVM_SET_OFFSETS (an RX and TX offset per mode).
+// "SFR" = it takes MMDVM_SFR (DMR single frequency repeater, simplex only; off
+// until the host asks for it).
+#if defined(DMR_SFR)
+#define FEATURES        " Lights ModeOffsets SFR"
+#else
 #define FEATURES        " Lights ModeOffsets"
+#endif
 
 #define DESCRIPTION     BOARD_INFO "-" FW_VERSION " " TCXO_FREQ "MHz " RF_DUAL RF_CHIP " FW by CA6JAU, G4KLX, W0CHP, N1ADJ, C31AG, HP3ICC." FEATURES
 

@@ -65,6 +65,10 @@ CDMRTX     dmrTX;
 CDMRDMORX  dmrDMORX;
 CDMRDMOTX  dmrDMOTX;
 
+#if defined(DMR_SFR)
+CDMRSFR    dmrSFR;
+#endif
+
 CYSFRX     ysfRX;
 CYSFTX     ysfTX;
 
@@ -97,6 +101,9 @@ CI2CHost i2c;
 void setup()
 {
   serial.start();
+#if defined(DMR_SFR)
+  dmrSFR.start();
+#endif
 }
 
 void loop()
@@ -104,6 +111,12 @@ void loop()
   io.process();
   
   serial.process();
+
+#if defined(DMR_SFR)
+  dmrSFR.checkHost();
+  if (m_dmrEnable)
+    dmrSFR.process();
+#endif
 
   // The following is for transmitting
   if (m_dstarEnable && m_modemState == STATE_DSTAR)
@@ -113,7 +126,15 @@ void loop()
 #if defined(DUPLEX)
     if (m_duplex)
       dmrTX.process();
+#if defined(DMR_SFR)
+    else if (!dmrSFR.isBusy())      // network traffic waits for the local call
+#else
     else
+#endif
+      dmrDMOTX.process();
+#elif defined(DMR_SFR)
+    // Network traffic waits for the local call
+    if (!dmrSFR.isBusy())
       dmrDMOTX.process();
 #else
     dmrDMOTX.process();

@@ -30,6 +30,15 @@ m_full(false)
   m_buffer = new uint8_t[length];
 }
 
+CSerialRB::CSerialRB(uint8_t* buffer, uint16_t length) :
+m_length(length),
+m_buffer(buffer),
+m_head(0U),
+m_tail(0U),
+m_full(false)
+{
+}
+
 void CSerialRB::reset()
 {
   m_head = 0U;
