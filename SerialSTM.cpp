@@ -344,6 +344,11 @@ void USART2_IRQHandler()
     USART_ClearITPendingBit(USART2, USART_IT_RXNE);
   }
 
+  // An overrun with nothing to read also calls here, again and again until the
+  // data register is read: the modem would hang
+  if (USART_GetFlagStatus(USART2, USART_FLAG_ORE) != RESET)
+    (void) USART_ReceiveData(USART2);
+
   if (USART_GetITStatus(USART2, USART_IT_TXE)) {
     c = 0U;
 
@@ -388,7 +393,8 @@ void InitUSART2(int speed)
   GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
   GPIO_Init(GPIOA, &GPIO_InitStructure);
   
-  GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IN_FLOATING;
+  // Pulled up: with no display connected it would pick up noise as data
+  GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPU;
   GPIO_InitStructure.GPIO_Pin   = GPIO_Pin_3;       //  Rx
   GPIO_Init(GPIOA, &GPIO_InitStructure);
 
