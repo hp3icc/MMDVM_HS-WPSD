@@ -104,6 +104,10 @@ m_frame(),
 m_q(),
 m_qHead(0U),
 m_qLen(0U),
+m_past(),
+m_pastPtr(0U),
+m_lcss(0U),
+m_same(0U),
 m_tx(),
 m_armed(false),
 m_txOn(false),
@@ -115,7 +119,7 @@ m_payAt(0U),
 m_started(0U),
 m_wasOn(false),
 m_wLast(0U), m_wEdge(0U), m_wJump(0U), m_wLevel(0), m_wFloor(0U), m_wDecay(0U), m_wSame(0U), m_wUp(false), m_wShape(false), m_wHold(false),
-m_cRx(0U), m_cTx(0U), m_cLate(0U), m_cBad(0U), m_cCalls(0U), m_cSync(0U), m_cJump(0U),
+m_cRx(0U), m_cTx(0U), m_cLate(0U), m_cBad(0U), m_cCalls(0U), m_cSync(0U), m_cJump(0U), m_cEcho(0U),
 m_error(0),
 m_minBits(255U)
 {
@@ -487,6 +491,7 @@ bool CDMRSFR::emb()
     if (countBits16(embCode(uint8_t(m_colorCode << 3) | low) ^ v) > 2U)
       continue;
 
+    m_lcss = low & 3U;
     v = embCode(uint8_t(outCC() << 3) | low);
     f[13U] = (f[13U] & 0xF0U) | (v >> 12);
     f[14U] = (f[14U] & 0x0FU) | ((v >> 4) & 0xF0U);
@@ -505,8 +510,51 @@ void CDMRSFR::putSync()
     setBit(m_frame + 1U, SYNC_LAST - i, ((s >> i) & 1U) != 0U);
 }
 
-void CDMRSFR::queue()
+// Another repeater on the frequency would send back what this one repeats, and
+// the end of a call would go round for ever. That comes 180 ms after it was
+// first received: the same bits, and the same place in the superframe, which
+// 180 ms later can't be so in the call itself, even if it's all silence.
+bool CDMRSFR::echo(uint8_t type)
 {
+  bool found = false;
+
+  for (uint8_t i = 0U; i < SFR_PAST && !found; i++) {
+    uint32_t age = m_t0 - m_past[i].t;
+    if (m_past[i].type != type || age > 1000000U * CYC_US)
+      continue;
+    int32_t off = int32_t(age - 3U * m_cycFrame);
+    if (m_state != SFR_NONE && (off > int32_t(2000U * CYC_US) || off < -int32_t(2000U * CYC_US)))
+      continue;
+
+    uint8_t errs = 0U;
+    for (uint8_t k = 0U; k < 8U; k++)
+      errs += countBits8(m_past[i].data[k] ^ m_frame[k + 1U]);
+    found = errs <= 14U;
+  }
+
+  if (!found) {
+    m_same = 0U;
+    return false;
+  }
+
+  // Headers, preambles and data may well be repeated by the radio: not for long
+  if ((type & CTRL_DATA) != 0U && type != (CTRL_DATA | DT_TERMINATOR_WITH_LC) && m_same < 20U) {
+    m_same++;
+    return false;
+  }
+
+  m_cEcho++;
+  return true;
+}
+
+void CDMRSFR::queue(uint8_t type)
+{
+  m_past[m_pastPtr].t    = m_t0;
+  m_past[m_pastPtr].type = type;
+  for (uint8_t k = 0U; k < 8U; k++)
+    m_past[m_pastPtr].data[k] = m_frame[k + 1U];
+  m_pastPtr = (m_pastPtr + 1U) % SFR_PAST;
+
   m_cRx++;
   if (m_qLen >= SFR_QUEUE) {
     m_cLate++;
@@ -517,6 +565,15 @@ void CDMRSFR::queue()
   for (uint8_t k = 0U; k < DMR_FRAME_LENGTH_BYTES; k++)
     m_q[i].data[k] = m_frame[k + 1U];
   m_qLen++;
+}
+
+// An echo in the place of a burst of the call
+void CDMRSFR::skip()
+{
+  if (m_state == SFR_NONE)
+    return;
+  m_n = m_n >= 5U ? 0U : m_n + 1U;
+  lost();
 }
 
 void CDMRSFR::lost()
@@ -555,13 +612,17 @@ void CDMRSFR::finish()
 
   bool rssi = false;
   bool send = false;
+  uint8_t type = CTRL_VOICE;
 
   if (m_sync == CTRL_DATA) {
     uint8_t colorCode, dataType;
     CDMRSlotType slotType;
     slotType.decode(m_frame + 1U, colorCode, dataType);
 
-    if (colorCode == m_colorCode) {
+    type = CTRL_DATA | dataType;
+    if (colorCode == m_colorCode && echo(type)) {
+      skip();
+    } else if (colorCode == m_colorCode) {
       m_lost = 0U;
       m_n    = 0U;
       putSync();
@@ -591,6 +652,8 @@ void CDMRSFR::finish()
     } else if (m_state != SFR_NONE) {
       lost();
     }
+  } else if (m_sync == CTRL_VOICE && echo(type)) {
+    skip();
   } else if (m_sync == CTRL_VOICE) {
     putSync();
     m_frame[0U] = CTRL_VOICE;
@@ -608,9 +671,10 @@ void CDMRSFR::finish()
     } else {
       m_frame[0U] = ++m_n;
     }
-    if (m_n != 0U && emb()) {
+    if (m_n != 0U && emb() && !echo(m_lcss)) {
       m_lost = 0U;
       send = true;
+      type = m_lcss;
     } else {
       lost();
     }
@@ -621,7 +685,7 @@ void CDMRSFR::finish()
   }
 
   if (send)
-    queue();
+    queue(type);
 
   if (rssi) {
 #if defined(SEND_RSSI_DATA)
@@ -718,7 +782,7 @@ uint8_t CDMRSFR::command(const uint8_t* data, uint8_t length)
 uint8_t CDMRSFR::status(uint8_t* reply) const
 {
   int32_t s = int32_t(m_started - m_payAt) / int32_t(CYC_US);
-  const uint16_t v[] = {m_cCalls, m_cSync, m_cRx, m_cTx, m_cLate, m_cBad, uint16_t(m_error), uint16_t(int16_t(s)), m_rssi, m_minBits, m_edge[0U], m_edge[1U], uint16_t(int16_t(int32_t(m_cycFrame - CYC_FRAME) * 25 / 108)), freeStack(), m_cJump};
+  const uint16_t v[] = {m_cCalls, m_cSync, m_cRx, m_cTx, m_cLate, m_cBad, uint16_t(m_error), uint16_t(int16_t(s)), m_rssi, m_minBits, m_edge[0U], m_cEcho, uint16_t(int16_t(int32_t(m_cycFrame - CYC_FRAME) * 25 / 108)), freeStack(), m_cJump};
 
   uint8_t n = 0U;
   reply[n++] = m_on ? 1U : 0U;

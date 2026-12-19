@@ -28,6 +28,7 @@
 // One ring entry per received bit: the time stamp, bit 0 replaced by the data
 const uint16_t SFR_RING = 512U;
 const uint8_t  SFR_QUEUE = 2U;
+const uint8_t  SFR_PAST  = 8U;
 
 // The ring. With two ADF7021 the duplex transmitter's queues are in it too.
 extern uint32_t sfrMemory[SFR_RING];
@@ -103,6 +104,12 @@ private:
   uint8_t   m_qHead;
   uint8_t   m_qLen;
 
+  // What has been repeated lately, to know it if another repeater sends it back
+  struct { uint32_t t; uint8_t type; uint8_t data[8U]; } m_past[SFR_PAST];
+  uint8_t   m_pastPtr;
+  uint8_t   m_lcss;                   // of the last EMB
+  uint8_t   m_same;                   // bursts in a row that looked like an echo, and weren't voice
+
   // Transmit: shared with the interrupt
   uint8_t           m_tx[DMR_FRAME_LENGTH_BYTES];
   volatile bool     m_armed;
@@ -130,7 +137,7 @@ private:
   bool     m_wHold;
 
   // Counters (status)
-  uint16_t m_cRx, m_cTx, m_cLate, m_cBad, m_cCalls, m_cSync, m_cJump;
+  uint16_t m_cRx, m_cTx, m_cLate, m_cBad, m_cCalls, m_cSync, m_cJump, m_cEcho;
   int16_t  m_error;                   // last sync against the 60 ms grid, us
   uint8_t  m_minBits;                 // fewest bits seen in a burst, less 200
 
@@ -138,8 +145,10 @@ private:
   void    receive();
   void    finish();
   void    transmit();
-  void    queue();
+  void    queue(uint8_t type);
+  bool    echo(uint8_t type);
   void    lost();
+  void    skip();
   bool    emb();
   uint8_t outCC() const { return m_outCC < 16U ? m_outCC : m_colorCode; }
   void    putSync();
